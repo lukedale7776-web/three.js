@@ -1,4 +1,6 @@
 import { AnimationMixer } from '../../../../src/animation/AnimationMixer.js';
+import { InterpolateSmooth, LoopPingPong, LoopRepeat } from '../../../../src/constants.js';
+import { NumberKeyframeTrack } from '../../../../src/animation/tracks/NumberKeyframeTrack.js';
 
 import { EventDispatcher } from '../../../../src/core/EventDispatcher.js';
 import { AnimationClip } from '../../../../src/animation/AnimationClip.js';
@@ -74,6 +76,67 @@ export default QUnit.module( 'Animation', () => {
 				obj.scale.z == 1,
 				'Scale reset as expected'
 			);
+
+		} );
+
+		QUnit.test( 'setTime resets the loop count', ( assert ) => {
+
+			const obj = new Object3D();
+			const mixer = new AnimationMixer( obj );
+			const clip = getClips( zero3, one3, one3, one3, 1 )[ 1 ];
+			const action = mixer.clipAction( clip ).setLoop( LoopPingPong, Infinity ).play();
+
+			mixer.setTime( 1.5 );
+			assert.strictEqual( obj.position.x, 0.5, 'Samples the reverse loop.' );
+			mixer.setTime( 0.25 );
+			assert.strictEqual( obj.position.x, 0.25, 'Seeks back into the forward loop.' );
+			mixer.setTime( 0 );
+			assert.strictEqual( obj.position.x, 0, 'Seeks to the start of the clip.' );
+
+			action.reset().setLoop( LoopRepeat, 2 );
+			action.clampWhenFinished = true;
+			mixer.update( 1 );
+			mixer.update( 1 );
+			assert.true( action.paused, 'The first playback finishes after two loops.' );
+
+			action.paused = false;
+			mixer.setTime( 0 );
+			mixer.update( 1 );
+			assert.false( action.paused, 'The replay continues after its first loop.' );
+			mixer.update( 1 );
+			assert.true( action.paused, 'The replay finishes after two loops.' );
+
+		} );
+
+		QUnit.test( 'setTime matches a fresh mixer with smooth interpolation', ( assert ) => {
+
+			const times = [ 0, 0.9, 0.95, 1 ];
+			const values = [ 0, 1, - 0.5, 0.4 ];
+
+			function create() {
+
+				const obj = new Object3D();
+				const mixer = new AnimationMixer( obj );
+				const track = new NumberKeyframeTrack( '.position[x]', times, values, InterpolateSmooth );
+				mixer.clipAction( new AnimationClip( 'smooth', 1, [ track ] ) ).setLoop( LoopRepeat, Infinity ).play();
+				return { obj, mixer };
+
+			}
+
+			const seeking = create();
+			const seeks = [ 1.5, 0.5, 2.5, 0.25, 3.2, 1.2, 0.2, 2.92, 0.93, 3.97, 0.05 ];
+			let mismatches = 0;
+
+			for ( const time of seeks ) {
+
+				seeking.mixer.setTime( time );
+				const fresh = create();
+				fresh.mixer.setTime( time );
+				if ( Math.abs( seeking.obj.position.x - fresh.obj.position.x ) > 1e-6 ) mismatches ++;
+
+			}
+
+			assert.strictEqual( mismatches, 0, 'Every seek samples the same value as a fresh mixer.' );
 
 		} );
 
